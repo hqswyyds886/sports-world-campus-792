@@ -1,0 +1,17 @@
+[package]
+name = "stride-campus"
+version = "0.4.1"
+edition = "2024"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = { version = "2", features = ["custom-protocol"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"
+run-history = { path = "../../rust" }
+
+[profile.release]
+strip = true

@@ -1,0 +1,25 @@
+name: Rust run-history
+
+on:
+  push:
+    paths: ['rust/**', '.github/workflows/run-history.yml']
+  pull_request:
+    paths: ['rust/**', '.github/workflows/run-history.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

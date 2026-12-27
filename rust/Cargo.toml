@@ -1,0 +1,11 @@
+[package]
+name = "run-history"
+version = "0.2.1"
+edition = "2024"
+license = "MIT"
+description = "Summarize personal running history from local JSON and CSV exports"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+csv = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }

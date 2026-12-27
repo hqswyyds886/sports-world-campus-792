@@ -1,0 +1,385 @@
+@media (max-width: 1130px) {
+  .wrap {
+    width: 92%;
+  }
+  nav {
+    gap: 24px;
+    margin-left: 5%;
+  }
+  .actions {
+    gap: 12px;
+  }
+  .source {
+    display: none;
+  }
+  .hero {
+    background-position: 63% center;
+  }
+  .insights {
+    grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+  }
+  .goal {
+    padding-left: 7%;
+  }
+  .stats > div {
+    padding: 0 25px;
+  }
+  .km {
+    font-size: 88px;
+  }
+}
+@media (max-width: 910px) {
+  .brand b {
+    font-size: 18px;
+  }
+  .brand svg {
+    width: 32px;
+  }
+  .brand {
+    gap: 3px;
+  }
+  nav {
+    margin-left: auto;
+    gap: 19px;
+  }
+  nav button {
+    font-size: 14px;
+  }
+  .top .primary {
+    padding: 0 12px;
+  }
+  .top .primary span,
+  .actions .primary span {
+    display: none;
+  }
+  .actions {
+    gap: 7px;
+  }
+  .hero {
+    background-position: 59% center;
+  }
+  .insights {
+    grid-template-columns: minmax(0, 1fr) 286px;
+  }
+  .goalbody {
+    gap: 9px;
+  }
+  .goalinfo strong {
+    font-size: 27px;
+  }
+  .goalinfo div {
+    font-size: 12px;
+  }
+  .ring strong {
+    font-size: 34px;
+  }
+  .ring span {
+    font-size: 12px;
+  }
+  .stats > div {
+    padding: 0 17px;
+  }
+  .stats strong {
+    font-size: 25px;
+  }
+  .stats span {
+    font-size: 12px;
+  }
+  .km {
+    font-size: 80px;
+  }
+  .segments button {
+    min-width: 43px;
+  }
+  .graph {
+    height: 210px;
+  }
+  .point > span,
+  .gridline span {
+    font-size: 10px;
+  }
+  .plot {
+    left: 37px;
+  }
+  .record {
+    gap: 10px;
+  }
+  .record strong {
+    font-size: 20px;
+  }
+  .record .pace,
+  .record .time {
+    font-size: 18px;
+  }
+}
+@media (max-width: 740px) {
+  .top {
+    height: 107px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: 60px 47px;
+  }
+  .actions {
+    justify-content: flex-end;
+  }
+  .top .primary {
+    min-height: 33px;
+    font-size: 13px;
+  }
+  nav {
+    grid-row: 2;
+    grid-column: span 2;
+    width: 100%;
+    justify-content: space-around;
+    gap: 0;
+  }
+  nav button {
+    font-size: 13px;
+    gap: 6px;
+  }
+  nav button svg {
+    width: 15px;
+  }
+  .source {
+    display: inline-flex;
+    font-size: 11px;
+    gap: 5px;
+  }
+  .wrap {
+    width: 90%;
+  }
+  .hero {
+    height: 246px;
+    background-position: 61% 14%;
+    background-size: auto 224px;
+  }
+  .km {
+    font-size: 70px;
+    gap: 8px;
+    margin-bottom: 34px;
+  }
+  .km small {
+    font-size: 24px;
+  }
+  .km.compact {
+    font-size: 48px;
+  }
+  .stats {
+    justify-content: space-between;
+    max-width: 400px;
+  }
+  .stats > div {
+    padding: 0;
+    border: 0;
+  }
+  .stats span {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .stats small {
+    font-size: 11px;
+  }
+  .stats strong {
+    font-size: 23px;
+  }
+  .insights {
+    display: block;
+    margin-top: 4px;
+    margin-bottom: 14px;
+  }
+  .trend {
+    padding: 0;
+  }
+  .graph {
+    height: 203px;
+  }
+  .goal {
+    padding: 17px 0 0;
+    margin-top: 16px;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .goalbody {
+    padding: 14px 0;
+  }
+  .ring {
+    width: 146px;
+  }
+  .ring strong {
+    font-size: 38px;
+  }
+  .goalinfo strong {
+    font-size: 32px;
+  }
+  .goalinfo div {
+    font-size: 14px;
+  }
+  .heading {
+    gap: 9px;
+  }
+  .heading h1 {
+    font-size: 14px;
+  }
+  .heading .select select {
+    font-size: 11px;
+    padding: 4px 20px 4px 6px;
+  }
+  .select svg {
+    right: 3px;
+  }
+  h2 {
+    font-size: 17px;
+  }
+  .page h1 {
+    font-size: 19px;
+  }
+  .page {
+    padding: 24px 0;
+  }
+  .record {
+    grid-template-columns: 32px 1fr 76px 74px 14px;
+    gap: 8px;
+  }
+  .record .time {
+    display: none;
+  }
+  .shoe {
+    width: 32px;
+    height: 32px;
+  }
+  .shoe svg {
+    width: 17px;
+  }
+  .name span {
+    font-size: 11px;
+  }
+  .record .pace svg {
+    display: none;
+  }
+  .record .pace {
+    gap: 4px;
+  }
+  .record small {
+    font-size: 12px;
+  }
+  .filters {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .filters label svg {
+    display: none;
+  }
+  .filters select {
+    padding: 6px;
+    font-size: 12px;
+  }
+  .filters span {
+    font-size: 11px;
+  }
+  .calgrid {
+    gap: 3px;
+  }
+  .calgrid button {
+    padding: 5px;
+    min-height: 61px;
+    font-size: 12px;
+  }
+  .calgrid strong {
+    font-size: 15px;
+  }
+  .calgrid small {
+    display: none;
+  }
+  .calendar .monthbar {
+    font-size: 15px;
+  }
+  .monthbar > div {
+    gap: 4px;
+  }
+  .monthbar b {
+    font-size: 21px;
+  }
+  .modal .stats > div,
+  .modal .stats > div + div {
+    padding: 0;
+  }
+  .modal .record .time {
+    display: flex;
+  }
+}
+@media (max-width: 530px) {
+  .hero {
+    background-position: 66% 0;
+    background-size: auto 199px;
+    height: 244px;
+    position: relative;
+  }
+  .hero-in {
+    position: relative;
+    padding-bottom: 0;
+  }
+  .hero:before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, #0e1015bf, transparent 68%);
+  }
+  .km {
+    margin: 12px 0 44px;
+    font-size: 62px;
+  }
+  .heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .heading .select select {
+    background: #13172069;
+  }
+  .plot {
+    right: 16px;
+  }
+  .point > span {
+    font-size: 9px;
+  }
+  .recent {
+    padding-top: 16px;
+  }
+  .graph .point b {
+    font-size: 11px;
+    padding: 4px 6px;
+  }
+  .modal {
+    padding: 18px;
+  }
+}
+@media (max-width: 395px) {
+  .source {
+    display: none;
+  }
+  .record {
+    grid-template-columns: 1fr 70px 66px 14px;
+  }
+  .record .shoe {
+    display: none;
+  }
+  .stats strong {
+    font-size: 21px;
+  }
+  .hero {
+    background-position: 66% 0;
+  }
+  .calgrid button {
+    padding: 3px;
+  }
+  .segments button {
+    font-size: 12px;
+    min-width: 38px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

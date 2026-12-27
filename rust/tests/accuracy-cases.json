@@ -1,0 +1,117 @@
+[
+  {
+    "name": "日期与开始时间跨日不一致",
+    "row": {
+      "date": "2024-03-02",
+      "startTime": 1709222400,
+      "totalDis": 5000,
+      "distance": 5000,
+      "totalTime": 1800,
+      "costTime": 1800
+    },
+    "error": "日期"
+  },
+  {
+    "name": "里程字段不一致",
+    "row": {
+      "date": "2024-03-01",
+      "startTime": 1709222400,
+      "totalDis": 5000,
+      "distance": 5001,
+      "totalTime": 1800,
+      "costTime": 1800
+    },
+    "error": "里程"
+  },
+  {
+    "name": "总时长与耗时不一致",
+    "row": {
+      "date": "2024-03-01",
+      "startTime": 1709222400,
+      "totalDis": 5000,
+      "distance": 5000,
+      "totalTime": 1800,
+      "costTime": 1801
+    },
+    "error": "时长"
+  },
+  {
+    "name": "正常-闰日末秒",
+    "row": {
+      "date": "2024-02-29",
+      "startTime": 1709222399,
+      "totalDis": 4219.5,
+      "distance": 4219.5,
+      "totalTime": 1800,
+      "costTime": 1800
+    },
+    "error": ""
+  },
+  {
+    "name": "正常-次日首毫秒",
+    "row": {
+      "date": "2024-03-01",
+      "startTime": 1709222400000,
+      "totalDis": 5000,
+      "distance": 5000,
+      "totalTime": 1800,
+      "costTime": 1800
+    },
+    "error": ""
+  },
+  {
+    "name": "正常-数字字符串与数字相等",
+    "row": {
+      "date": "2024-03-01",
+      "startTime": 1709222400,
+      "totalDis": "5000",
+      "distance": 5000,
+      "totalTime": "1800",
+      "costTime": 1800
+    },
+    "error": ""
+  },
+  {
+    "name": "旧导出中的空白和零占位",
+    "row": {
+      "date": "2024-03-01",
+      "startTime": 0,
+      "totalDis": "  ",
+      "distance": 1005,
+      "totalTime": 0,
+      "costTime": 300
+    },
+    "error": ""
+  },
+  {
+    "name": "有日期但时间戳单位不明",
+    "row": {
+      "date": "2024-03-01",
+      "startTime": 17092224000,
+      "distance": 1000,
+      "costTime": 300
+    },
+    "error": "日期"
+  },
+  {
+    "name": "数字零字符串占位",
+    "row": {
+      "date": "2024-03-01",
+      "totalDis": "0.0",
+      "distance": 1000,
+      "totalTime": "0",
+      "costTime": 300
+    },
+    "error": ""
+  },
+  {
+    "name": "无效的时长字段不能被备用值掩盖",
+    "row": {
+      "date": "2024-03-01",
+      "distance": 1000,
+      "totalTime": 300,
+      "costTime": -1
+    },
+    "error": "时长"
+  }
+]

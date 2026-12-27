@@ -1,0 +1,73 @@
+[
+  {
+    "name": "exact-match",
+    "old": [{ "date": "2026-01-02", "m": 3000, "s": 900 }],
+    "added": [{ "date": "2026-01-02", "m": 3000, "s": 900 }],
+    "matched": 1,
+    "undated": 0,
+    "within": 0
+  },
+  {
+    "name": "field-and-date-mismatch",
+    "old": [
+      { "date": "2026-01-03", "m": 5000, "s": 1500 },
+      { "date": "2026-01-04", "m": 4000, "s": 1200 }
+    ],
+    "added": [
+      { "date": "2026-01-03", "m": 5000, "s": 1501 },
+      { "date": "", "m": 4000, "s": 1200 },
+      { "date": "2026-01-05", "m": 4000, "s": 1200 }
+    ],
+    "matched": 0,
+    "undated": 1,
+    "within": 0
+  },
+  {
+    "name": "one-to-one-multiplicity",
+    "old": [
+      { "date": "2026-02-01", "m": 1000, "s": 300 },
+      { "date": "2026-02-01", "m": 1000, "s": 300 }
+    ],
+    "added": [
+      { "date": "2026-02-01", "m": 1000, "s": 300 },
+      { "date": "2026-02-01", "m": 1000, "s": 300 },
+      { "date": "2026-02-01", "m": 1000, "s": 300 }
+    ],
+    "matched": 2,
+    "undated": 0,
+    "within": 2
+  },
+  {
+    "name": "undated-old-not-matched",
+    "old": [{ "date": "", "m": 2500, "s": 800 }],
+    "added": [
+      { "date": "", "m": 2500, "s": 800 },
+      { "date": "", "m": 2500, "s": 800 },
+      { "date": "2026-02-02", "m": 2500, "s": 800 }
+    ],
+    "matched": 0,
+    "undated": 2,
+    "within": 1
+  },
+  {
+    "name": "overlap-matched-and-within",
+    "old": [{ "date": "2026-03-01", "m": 6000, "s": 1800 }],
+    "added": [
+      { "date": "2026-03-01", "m": 6000, "s": 1800 },
+      { "date": "2026-03-01", "m": 6000, "s": 1800 },
+      { "date": "", "m": 6000, "s": 1800 },
+      { "date": "", "m": 6000, "s": 1800 }
+    ],
+    "matched": 1,
+    "undated": 2,
+    "within": 2
+  },
+  {
+    "name": "empty-added",
+    "old": [{ "date": "2026-04-01", "m": 1200, "s": 360 }],
+    "added": [],
+    "matched": 0,
+    "undated": 0,
+    "within": 0
+  }
+]

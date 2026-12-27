@@ -1,0 +1,29 @@
+{
+  "name": "stride-campus",
+  "version": "0.4.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "portable": "tsc --noEmit && vite build --mode portable",
+    "test": "node --experimental-strip-types tests/analysis.mjs && npm run portable && node tests/portable.mjs",
+    "desktop": "npm run build && cargo build --manifest-path src-tauri/Cargo.toml --release --locked"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "^5",
+    "lucide-react": "^0.562.0",
+    "papaparse": "^5.5.3",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@types/papaparse": "^5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "playwright-core": "1.66.1",
+    "typescript": "^5.9",
+    "vite": "^7.3",
+    "vite-plugin-singlefile": "^2.3"
+  }
+}
