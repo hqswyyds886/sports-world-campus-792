@@ -11,6 +11,8 @@ target_app  = "7.3.92"
 protocol    = "NetSecKit 4.2.4"
 ```
 
+发布日志：[docs/release-notes/v2.0.0.md](docs/release-notes/v2.0.0.md)
+
 ## 兼容性矩阵
 
 | 客户端版本 | 目标 App | 协议 | 状态 |

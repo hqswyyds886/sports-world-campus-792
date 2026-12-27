@@ -7,23 +7,46 @@
 
 ## [Unreleased]
 
-- 运动世界 0.4.1 / run-history 0.2.1：核对同一记录的日期、距离与时长字段；减少里程累加误差，统一显示舍入并修复学期目标临界值误判。详情可查看导入的米数。
-
-- [运动世界桌面预览版 0.4.0](desktop/README.md)：增加逐条导入审阅、无日期提示、本地快照校验和按真实时间间隔绘制的趋势图；仅对绘图降采样，保留原始日汇总。
-
-- 新增[运动世界桌面预览版 0.3.0](desktop/README.md)：Windows 原生窗口、SQLite 本地存储、趋势图、学期目标、日历、导入去重及单文件网页版。
-- 新增独立 Rust 工具 [run-history 0.2.0](rust/README.md)，支持本地 JSON 和 CSV 运动历史汇总、日期筛选、月报和仅含日期、米数、秒数的 CSV 导出。
+暂无。
 
 ---
 
 ## [2.0.0] - 2026-12-27
+
+发布日志见 [docs/release-notes/v2.0.0.md](docs/release-notes/v2.0.0.md)。
+本版同时收录桌面端 **运动世界 0.4.1「日落山脊」**、Rust 工具 **run-history 0.2.1**
+与 **Python 协议套件 2.0.0**。
+
+### 桌面端：运动世界 0.4.1「日落山脊」
+
+独立的离线跑步日志，支持 Windows x64 原生窗口和单文件网页版，不需要账号或网络，
+不连接校园服务。详见 [desktop/README.md](desktop/README.md)。
+
+- Windows x64 原生窗口 + 单文件网页版；Windows 使用 SQLite，网页版使用浏览器本地存储。
+- 支持 UTF-8 JSON / CSV 导入，上限 16 MiB、50,000 条；首次导入替换演示记录，合并导入支持逐条审阅与按次数一对一匹配，默认跳过匹配项。
+- 严格校验：`date` 与 `startTime` 必须对应同一个北京时间开始日；`totalDis`/`distance`、`totalTime`/`costTime` 同时给出且冲突时整批拒绝并提示记录序号。
+- 精度与展示：里程先按米汇总再按 10 米四舍五入显示；详情保留原始米数；配速、目标判定和去重不依赖显示取整后的公里数；修复学期目标临界值误判。
+- 趋势图按首末运动日之间的实际天数定位；超过 400 个运动日只降采样绘图、保留统计原始日汇总；45 个运动日起支持键盘逐日浏览。
+- 学期目标可编辑起止日期；增加无日期提示、本地快照校验与导入审阅交互。
+
+### Rust 工具：run-history 0.2.1
+
+独立的离线跑步历史汇总 CLI，读取本地 JSON、CSV 或标准输入，不登录、不联网、不修改原始记录。详见 [rust/README.md](rust/README.md)。
+
+- 文本 / `--json` 输出跑步次数、总里程、总时长、平均配速。
+- `--monthly` 按月汇总，支持 `--from` / `--to` 学期日期筛选（含首尾两天）。
+- `--export-csv --output` 仅导出 `date,distance_m,duration_s`，移除备注、身份和位置字段；不覆盖已有文件。
+- 严格输入校验：日期与时间戳一致性、重复字段冲突检查、整批失败并返回明确退出码。
+- 使用补偿求和降低里程小数累计误差，文本里程按 10 米四舍五入；补充月报、筛选、导出与精度回归用例。
+
+### Python 协议套件：2.0.0
 
 结算报文对齐到 7.4.x 形态（`wire_profile = modern`，默认），把「字段自洽但不像真机」
 的几处机器指纹补掉；原 7.3.92 报文完整保留为 `legacy`。参考实现：
 [IRmsk/pace-forge](https://github.com/IRmsk/pace-forge)（7.4.20–7.4.30 脱壳核对、
 真机 golden 报文与 GEE token 黄金向量）。
 
-### 新增
+#### 新增
 
 - **本地 `geeToken` 生成**（`core/geetoken.py`、`core/crypto.py`）
   - 官方提交里的 `geeToken` 不是空串，而是本地用固定 32 字节 key 做 AES-256-CBC
@@ -63,7 +86,7 @@
     `msedge.exe`/`chrome.exe` 即可作为 Playwright 的 `executablePath`，无需下载与
     npm 包版本匹配的 Chromium。本次真实登录即用系统 Edge 通过极验。
 
-### 变更
+#### 变更
 
 - **modern body 严格对齐官方 47 字段**（`running/builder.py`）
   - 字段与顺序：`address, allLocJson, avgPower, avgStepFreq, calorie, complete,
@@ -86,7 +109,7 @@
   `speed`；modern body 的轨迹点由调用方传入，不再要求 body 内 `allLocJson` 非空。
 - 版本 `2.0.0`（2026-12-27），README / VERSION / config.ini.example 同步。
 
-### 验证
+#### 验证
 
 | 项目 | 结果 |
 |---|---|
@@ -97,7 +120,7 @@
 | modern 自由跑离线全链路 | 请求 `runMode=2`、不碰围栏/打卡点接口、46 字段（无 fivePointJson） |
 | **真实账号在线提交（modern 记分跑，无围栏学校）** | 实跑 2100m/780s，**服务端回读 `status=0`、`isCheat=0`、`complete=true`**；见下 |
 
-### 实机验证（2026-12-27）
+#### 实机验证（2026-12-27）
 
 - 通过真实账号登录（极验通过）后，以默认 `modern` 档提交 1 条计分跑：
   `distance=2100m`、`time=780s`、锚点取自本人历史 OBS 轨迹首点。提交链路日志：

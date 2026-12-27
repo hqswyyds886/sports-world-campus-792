@@ -14,7 +14,8 @@
 > `speed`、47 字段 body、body `segmentJson` 清空而 OBS 保留完整分段；支持
 > `sportType=4/6` 自由跑/户外跑（`runMode=2`、不拉围栏/打卡点、省略
 > `fivePointJson`）。原 7.3.92 形态保留为 `legacy`。
-> 详见 [CHANGELOG.md](CHANGELOG.md) 与 [FINDINGS.md](FINDINGS.md)。
+> 完整发布说明见 [docs/release-notes/v2.0.0.md](docs/release-notes/v2.0.0.md)；
+> 变更日志见 [CHANGELOG.md](CHANGELOG.md)，逆向结论见 [FINDINGS.md](FINDINGS.md)。
 >
 > **实机已验证（2026-12-27）**：真实账号提交 2100m / 780s 计分跑，
 > 服务端回读 `status=0`、`isCheat=0`、`validDis=2100.0`、
