@@ -5,8 +5,8 @@
 
 ```toml
 [version]
-current     = "1.1.1"
-released    = "2026-11-25"
+current     = "2.0.0"
+released    = "2026-12-27"
 target_app  = "7.3.92"
 protocol    = "NetSecKit 4.2.4"
 ```
@@ -15,6 +15,7 @@ protocol    = "NetSecKit 4.2.4"
 
 | 客户端版本 | 目标 App | 协议 | 状态 |
 |---|---|---|---|
+| 2.0.0 | 7.4.x（报文）/ 7.3.92（兼容档） | NetSecKit 4.2.4 | 默认 modern：geeToken 本地生成 + originalSign + 两位小数 speed + 47 字段 body + 无围栏计分跑 + 自由跑 runMode=2；离线 393 用例，真实提交 status=0/isCheat=0 |
 | 1.1.1 | 7.3.92 | NetSecKit 4.2.4 | 退出登录 fail-closed 已修；Web 控制台实机验证 |
 | 1.1.0 | 7.3.92 | NetSecKit 4.2.4 | 离线全绿；双 key 写入待实机确认绿框 |
 | 1.0.0 | 7.3.92 | NetSecKit 4.2.4 | 已验证（实机提交通过） |

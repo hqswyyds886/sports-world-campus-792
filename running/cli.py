@@ -12,6 +12,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from running.client import RunningClient
+from config_loader import get_wire_profile
 
 
 def main():
@@ -21,18 +22,29 @@ def main():
     parser.add_argument("--unid", help="学校 UNID")
     parser.add_argument("-d", "--distance", type=int, default=2150, help="跑步目标距离 (米)")
     parser.add_argument("-s", "--seconds", type=int, default=760, help="跑步总耗时 (秒)")
-    parser.add_argument("-m", "--mode", type=int, default=1, choices=[1, 2, 3, 6], help="运动类型: 1计分跑 6自由跑")
+    parser.add_argument("-m", "--mode", type=int, default=1, choices=[1, 4, 6],
+                        help="运动类型: 1计分跑 4自由跑 6户外跑")
+    parser.add_argument("--center", default="", help="自由跑/户外跑轨迹锚点 lat,lng")
     args = parser.parse_args()
 
-    client = RunningClient(uid=args.uid, token=args.token, unid=args.unid)
+    center = None
+    if args.center:
+        try:
+            lat_s, lng_s = args.center.split(",", 1)
+            center = (float(lat_s), float(lng_s))
+        except ValueError:
+            parser.error("--center 应为 lat,lng")
+    client = RunningClient(uid=args.uid, token=args.token, unid=args.unid,
+                           wire_profile=get_wire_profile())
     res = client.execute_full_run(
         target_distance_m=args.distance,
         target_time_sec=args.seconds,
         sport_type=args.mode,
-        progress_callback=print
+        progress_callback=print,
+        center=center,
     )
 
-    mode_name = "计分跑" if args.mode == 1 else "自由跑"
+    mode_name = {1: "计分跑", 4: "自由跑", 6: "户外跑"}.get(args.mode, str(args.mode))
     if res.success:
         valid_str = "达标" if res.is_valid else "未达标"
         print(f"跑步提交: 成功 模式={mode_name} rrid={res.rrid} 里程={res.total_distance}m 耗时={res.total_time}s 状态={valid_str}")

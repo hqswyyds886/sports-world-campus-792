@@ -50,6 +50,20 @@ def pace_thousandths(distance_m, time_sec) -> int:
     return 0 if pace_min is None else int(round(pace_min * 1000))
 
 
+def pace_wire_speed(distance_m, time_sec) -> int:
+    """记录级 ``speed`` 的官方 7.4.x 口径：先保留两位小数，再乘以 1000。
+
+    Android ``UploadFormatEntity.setSpeed`` 先做 ``round(配速, 2)`` 再乘 1000，
+    所以真机报文里的 ``speed`` 恒为 10 的整数倍（6.736 分/km → 6740）。
+    直接 ``round(配速 × 1000)`` 会得到 6736 这类只属于合成端的尾数。
+    使用 floor(x + 0.5) 与 Java 的半入进位保持一致。
+    """
+    pace_min = pace_min_per_km(distance_m, time_sec)
+    if pace_min is None:
+        return 0
+    return int(math.floor(pace_min * 100.0 + 0.5)) * 10
+
+
 def speed_mps_from_pace_min(pace_min) -> Optional[float]:
     """配速(分/公里) → 速度(m/s)。10 分/km 表示 1000 米用 600 秒 = 1.667m/s。"""
     try:

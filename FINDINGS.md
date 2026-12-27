@@ -227,7 +227,79 @@ python final_check.py
 `pass_parity.py` 的基准样本需要自行抓取（见 `obs_fetch.py` 与 `obs_unbox.py`），
 仓库不含真实记录数据。
 
-## 十、参考
+## 十、7.4.x 报文形态差异（modern 档，2.0.0 起默认）
+
+7.3.92 的 PASS 样本让我们修好了 `position`、围栏回显、`run_data` 包裹结构；
+但同一条记录还能从**报文本身是否像官方客户端**被区分。pace-forge 对
+7.4.20–7.4.30 脱壳包与真机 golden 报文的核对给出了五处可验证差异，本项目的
+`modern` 档逐项对齐（代码见 `running/wire.py`、`core/geetoken.py`、
+`running/builder.py`）：
+
+| 项目 | legacy / 7.3.92 旧实现 | modern / 7.4.x 官方形态 | 证据 |
+|---|---|---|---|
+| `geeToken` | 空串 | 本地生成的 `GEE\0` v5 帧，AES-256-CBC，Base64；明文 `{"uid","uuid","scene":7}` | 官方固定 key `WS1nbWQfMJ1merhqY5RsFZIxrJ/54JE=`；pace-forge 黄金向量与我的实现逐字节一致 |
+| 签名 | 只有加盐 MD5 `signature` | `signature` + `originalSign`（原始大小写敏感排序、不加盐、不哈希；布尔小写；跳过 null 与签名字段） | `UploadSignEntity` 31 字段；`originalSign` 为原始拼接串 |
+| `save_record.speed` | `round(配速×1000)`，可出现 5891 | `round_half_up(配速×100)×10`，恒为 10 的倍数（5890） | `UploadFormatEntity.setSpeed`: 先保留两位小数再 ×1000 |
+| `save_record.segmentJson` | 发完整分段表 | **空串**；完整分段表仍在 OBS `segment_json` | `CreditRunPIml.setSegmentJson` 算完反作弊后清空 |
+| body 字段集 | 带顶层 `runAreaId`、`geoFenceJson`、`allLocJson` 有值、`maxRunTime=7200` 等 | 官方 47 字段：`allLocJson=""`、`maxRunTime=0`、`minSteps=0`、`status=0`、`more=true`、`prizeName=null`；无顶层 `runAreaId`/`geoFenceJson`；轨迹只走 OBS `run_data.allLocJson` | `UploadFormatEntity` 47 字段；`SubmitBodyWire` |
+
+### 为什么空 `geeToken` 很致命
+
+服务端拿不到有效 GEE token 时不一定直接拒单，而是把本次 run 的采样点统一打上
+「未通过校验」的兜底标记。现象是里程、时长、步频、配速、几何全部合格，唯独
+「按顺序通过点位」恒为 false，容易反复去改轨迹而找不到根因。`modern` 档的
+`geeToken` 直接进入 31 字段签名域与 body，两处同值。
+
+### 自由跑 / 户外跑的映射
+
+pace-forge 汇总 neko 的实测结论：`sportType=1` 为校园记分跑（`runMode=1`，需围栏、
+打卡点、`fivePointJson` 完整 envelope）；`sportType=4` 为自由跑、`6` 为户外跑，
+两者策略走 `runMode=2`（无固定时段、无围栏、无打卡点），body **整个省略**
+`fivePointJson`，OBS `fixed_point_json` 仍发内层空数组的 envelope。`2`/`5` 会被
+服务端以 uid 不存在拒绝，`3` 有单独的 roomId 签名规则，本项目不开放。
+
+### 无围栏学校（实测账号所在学校）
+
+本次实测账号所在学校，服务端 `runMode=1` 返回
+`geoFence.geoFences=[]`，围栏接口 `/api/v1/getGeoFenceForRun` 返回
+`{"geoFences": null}`；`runMode=2` 的 `geoFence=null`。这是真实「未配置围栏」，
+不是解析失败，但计分跑仍要求「经过必经点位 / 至少通过 2 个普通点位 / 至少 2km /
+配速 3′00″–9′00″」。
+
+解决方法与 pace-forge #76/#77 一致：用校区锚点（`[anchor] lat/lng` 或 `--center`，
+GCJ-02）直接调用官方点位接口 `/api/v560/get/1/distance/{最低里程}`。同一锚点
+两次请求会返回不同点位组合（例如 `{点位18,15,19,13,12}` 与
+`{点位10,8,13,11,12}`），都来自 `pointsResModels`，每次以当次返回为准规划；
+`isFixed=1` 的必过点与其余普通点都必须命中。轨迹不伪造围栏，OBS envelope 发
+`geoFencesJson="[]"`、`runAreaId=-1`。
+
+另注意：历史记录详情里 `fivePointJson=""`、`allLocJson=null`、`jsonFromObs=1`
+是服务端把轨迹转入 OBS 后的正常回读形态，不能把详情里的 `position=999` 当成
+判罚原因；真实裁定以 `status / isCheat / reasonList` 为准。
+
+### 两个档位为什么同时保留
+
+7.3.92 的两条 PASS 样本里 `segmentJson` 是完整分段表，这与 7.4.x 脱壳确认的
+「清空后再上传」冲突。最稳妥的解释是服务端/客户端版本口径在这期间变化，或者
+样本落在不同的上传路径。因此我们不做无依据的二选一：`modern` 面向现行服务端，
+`legacy` 逐字节保留旧行为用于对拍历史样本，由 `[protocol] wire_profile` 选择。
+
+### 实机验证与边界（2026-12-27）
+
+- 离线：393 项单元测试通过（31 跳过），`smoke.py` 5/5；GEE token 黄金向量、47 字段
+  顺序、双签名互校、OBS/body 分离、modern 记分跑/无围栏计分跑/sportType=4 自由跑
+  全链路均有回归。
+- **在线**：真实账号登录（极验通过）后以 modern 档提交 2100m/780s 计分跑，服务端
+  正常入账。提交后按记录号回读详情：`status=0`、`isCheat=0`、
+  `stepFreqStatus=0`、`unCompleteReason=0`、`complete=true`、`validDis=2100.0`、
+  `validTime=780`、`speed=6.19`、`avgStepFreq=171`、`avgPower=201`、`totalAscent=15`、
+  `jsonFromObs=1`；`reasonList` 的 type 2/3/1/12 四条全部 `completeStatus=1`。
+  这确认服务端当前接受「modern 7.4.x 报文 + 7.3.92 `appVersion` 头」，且无围栏
+  直查点位、双签名、非空 geeToken、两位小数 speed、OBS 双 key 链路全部生效。
+- 未验证：服务端事后延迟复核（本轮只回读即时裁定）；sportType=4/6 在线提交
+  （仅离线）；TLS/HTTP2 指纹、`appVersion` 头版本与埋点上报差异仍在。
+
+## 十一、参考
 
 - [Inverx/com.zjwh.android_wh_physicalfitness](https://github.com/Inverx/com.zjwh.android_wh_physicalfitness) — 协议资料
 - [IRmsk/pace-forge](https://github.com/IRmsk/pace-forge) — Rust 实现，判据与单位口径的交叉验证来源

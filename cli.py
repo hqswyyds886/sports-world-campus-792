@@ -42,9 +42,11 @@ def main():
 
     # 跑步相关选项
     parser.add_argument("--run", action="store_true", help="触发一键全时序跑步与结算")
-    parser.add_argument("--mode", type=int, default=1, choices=[1, 6], help="运动类型: 1计分跑 6自由跑")
+    parser.add_argument("--mode", type=int, default=1, choices=[1, 4, 6],
+                        help="运动类型: 1计分跑 4自由跑 6户外跑（4/6 走 runMode=2，不计学期成绩）")
     parser.add_argument("--distance", type=int, default=2150, help="跑步目标距离 (米，默认 2150)")
     parser.add_argument("--time-sec", type=int, default=760, help="跑步耗时 (秒，默认 760)")
+    parser.add_argument("--center", default="", help="自由跑/户外跑轨迹锚点 lat,lng，例如 30.123456,120.123456")
 
     # 物理时间模拟选项（默认值从 config.ini 读取）
     realism_cfg = get_realism_defaults()
@@ -246,9 +248,10 @@ def _print_rules(client, mode: int) -> None:
     if not client.token or not client.uid:
         print("跑步规则: 失败 原因=缺少Token或UID")
         return
-    rule = client.get_run_policy(run_mode=mode)
+    run_mode = 2 if mode in (4, 6) else mode
+    rule = client.get_run_policy(run_mode=run_mode)
     fences = client.get_geo_fences()
-    mode_name = "计分跑" if mode == 1 else "自由跑"
+    mode_name = {1: "计分跑", 4: "自由跑", 6: "户外跑"}.get(mode, str(mode))
     if rule:
         print(f"跑步规则: 模式={mode_name} 单日上限={rule.day_goal}m "
               f"单次最低={rule.min_distance}m 配速={rule.speed_range_text()} "
@@ -320,7 +323,15 @@ def _submit_run(client, args) -> None:
     if not client.token or not client.uid:
         print("跑步提交: 失败 原因=缺少Token或UID")
         return
-    mode_name = "计分跑" if args.mode == 1 else "自由跑"
+    mode_name = {1: "计分跑", 4: "自由跑", 6: "户外跑"}.get(args.mode, str(args.mode))
+    center = None
+    if getattr(args, "center", ""):
+        try:
+            lat_s, lng_s = args.center.split(",", 1)
+            center = (float(lat_s), float(lng_s))
+        except (TypeError, ValueError):
+            print(f"参数错误: --center 应为 lat,lng，收到 {args.center!r}")
+            return
     run_res = client.execute_run(
         target_distance_m=args.distance,
         target_time_sec=args.time_sec,
@@ -329,7 +340,8 @@ def _submit_run(client, args) -> None:
         simulate_physical_time=not args.no_physical_time,
         match_history=args.match_history,
         risk_check=args.risk_check,
-        progress_callback=print
+        progress_callback=print,
+        center=center,
     )
     if run_res.success:
         print(f"跑步提交: 成功 模式={mode_name} rrid={run_res.rrid} "

@@ -4,6 +4,7 @@ import os
 import re
 import uuid
 import configparser
+import math
 from pathlib import Path
 from typing import Optional, Dict, Any, Tuple
 
@@ -61,6 +62,8 @@ def _load_config() -> configparser.ConfigParser:
     cfg["captcha"] = {
         "node_executable": "",
         "node_path": "",
+        "playwright_path": "",
+        "chromium_path": "",
     }
     cfg["realism"] = {
         "enabled": "True",
@@ -68,6 +71,15 @@ def _load_config() -> configparser.ConfigParser:
     }
     cfg["compliance"] = {
         "checkpoint_tolerance_m": "15.0",
+    }
+    cfg["protocol"] = {
+        # legacy = 7.3.92 报文；modern = 7.4.x 报文（原样重放需要旧形态时改回 legacy）
+        "wire_profile": "modern",
+    }
+    cfg["anchor"] = {
+        # 无围栏学校的计分跑、自由跑/户外跑使用的校区锚点（GCJ-02，可留空）
+        "lat": "",
+        "lng": "",
     }
 
     # 覆盖加载 config.ini（如果存在）
@@ -118,6 +130,40 @@ def get_signature_salt() -> str:
     """返回签名加盐"""
     cfg = _load_config()
     return cfg.get("signature", "sign_salt")
+
+
+def get_wire_profile() -> str:
+    """返回结算报文形态。环境变量 SPORT_WIRE_PROFILE 优先于 config.ini。"""
+    env = os.environ.get("SPORT_WIRE_PROFILE")
+    if env:
+        return env
+    cfg = _load_config()
+    return cfg.get("protocol", "wire_profile", fallback="modern")
+
+
+def get_default_center() -> Optional[Tuple[float, float]]:
+    """读取 [anchor] lat/lng 的默认校区锚点；未配置或非法返回 None。
+
+    无围栏学校（服务端 geoFences=null）拿不到围栏顶点，而官方打卡点接口需要
+    一个校区附近的经纬度作锚点；自由跑也需要起点。这里的坐标由使用者提供，
+    一般取本人历史记录轨迹上的一个点即可。
+    """
+    cfg = _load_config()
+    lat_s = str(cfg.get("anchor", "lat", fallback="") or "").strip()
+    lng_s = str(cfg.get("anchor", "lng", fallback="") or "").strip()
+    if not lat_s or not lng_s:
+        return None
+    try:
+        lat, lng = float(lat_s), float(lng_s)
+    except ValueError:
+        return None
+    if not (math.isfinite(lat) and math.isfinite(lng)):
+        return None
+    if lat == 0.0 and lng == 0.0:
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return None
+    return lat, lng
 
 
 def get_device_defaults() -> Dict[str, Any]:
@@ -316,6 +362,7 @@ def get_captcha_config() -> Dict[str, str]:
         "node_executable": cfg.get("captcha", "node_executable", fallback="").strip(),
         "node_path": cfg.get("captcha", "node_path", fallback="").strip(),
         "playwright_path": cfg.get("captcha", "playwright_path", fallback="").strip(),
+        "chromium_path": cfg.get("captcha", "chromium_path", fallback="").strip(),
     }
 
 

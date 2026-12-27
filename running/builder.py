@@ -27,13 +27,20 @@ import uuid
 import warnings
 from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
-from core.pace import pace_thousandths as _pace_thousandths
+from core import geetoken
+from core.pace import pace_thousandths as _pace_thousandths, pace_wire_speed
 from . import pass_form
 from .config import SPORT_STATIC_SALT
 from .consistency import distance, sample_route, time_buckets, validate_totals
 from .models import FivePoint, GpsPoint, SpeedBucket, StepBucket
 from .planner import FenceRoutePlanner
 from .realism import jitter_counts, jitter_distances
+from .wire import (
+    WIRE_LEGACY,
+    WIRE_MODERN,
+    compute_original_sign,
+    normalize_wire_profile,
+)
 
 DEFAULT_MAX_RUN_TIME = 7200
 DEFAULT_MIN_STEPS = 2000
@@ -133,22 +140,30 @@ class RunningTrackBuilder:
                  unid: int,
                  sport_type: int = 1,
                  uuid_str: Optional[str] = None,
-                 rng: Optional[random.Random] = None):
+                 rng: Optional[random.Random] = None,
+                 wire_profile: str = WIRE_LEGACY):
         if isinstance(uid, bool) or not isinstance(uid, int) or uid <= 0:
             raise ValueError("uid 必须是正整数")
         if isinstance(unid, bool) or not isinstance(unid, int) or unid < 0:
             raise ValueError("unid 必须是非负整数")
-        if sport_type not in (1, 3, 6):
-            raise ValueError("sportType 只支持 1(计分跑)/3(室内)/6(自由跑)")
+        if sport_type not in (1, 3, 4, 6):
+            raise ValueError("sportType 只支持 1(计分跑)/3(室内)/4(自由跑)/6(户外跑)")
         self.uid = uid
         self.unid = unid
         self.sport_type = sport_type
         self.uuid = uuid_str or str(uuid.uuid4())
         self.rng = rng
+        # legacy = 7.3.92 报文；modern = 7.4.x 报文（47 字段 + originalSign + geeToken）
+        self.wire_profile = normalize_wire_profile(wire_profile)
         # 供调用方做诊断展示，规划失败时为 None
         self.last_plan = None
         # 里程回正结果快照（LengthReport），未生成轨迹时为 None
         self.last_length_report: Optional[LengthReport] = None
+
+    @property
+    def is_free_run(self) -> bool:
+        """4 = 自由跑, 6 = 户外跑：都不要求打卡点、不校验围栏。"""
+        return self.sport_type in (4, 6)
 
     # ------------------------------------------------------------------ 轨迹
     def generate_track_around_points(self,
@@ -172,6 +187,7 @@ class RunningTrackBuilder:
         validate_totals(int(total_time_sec), 0, int(start_time_ms),
                         int(start_time_ms) + int(total_time_sec) * 1000, float(total_distance_m))
         require_all = self.sport_type == 1
+        free_run = self.is_free_run
 
         cp_coords = self._checkpoint_coords(checkpoints)
         start = (float(center_lat), float(center_lng))
@@ -187,7 +203,7 @@ class RunningTrackBuilder:
                 raise ValueError("sportType=1 缺少必经打卡点，无法生成合规轨迹")
 
         if not cp_coords:
-            if self.sport_type == 6:
+            if free_run:
                 # 自由跑没有官方点位，fivePointJson 留空即可（服务端不校验）；
                 # 硬塞合成点位反而会让「固定点必须全部经过」的断言把短距离跑拦掉。
                 checkpoints = []
@@ -199,7 +215,7 @@ class RunningTrackBuilder:
                                for i, (lat, lng) in enumerate(cp_coords)]
 
         # 自由跑不强制打卡点：距离短到装不下时允许丢掉五个点位，只保留轨迹
-        if self.sport_type == 6 and self._loop_route_too_long(start, cp_coords, total_distance_m):
+        if free_run and self._loop_route_too_long(start, cp_coords, total_distance_m):
             cp_coords, checkpoints = [], []
 
         self._validate_start(start, cp_coords, require_all)
@@ -210,7 +226,7 @@ class RunningTrackBuilder:
                 checkpoints=[{"lat": lat, "lng": lng} for lat, lng in cp_coords] or None,
                 start_point=None if start == (0.0, 0.0) else start,
                 extra_lap=True,
-                boundary_lap=self.sport_type == 6,
+                boundary_lap=free_run,
                 target_distance_m=total_distance_m if (cp_coords and require_all) else None,
             )
             self.last_plan = planned
@@ -234,7 +250,7 @@ class RunningTrackBuilder:
                 # 会把轨迹甩到围栏之外，反而不合规。
                 pass
             waypoints = chain
-            if self.sport_type == 6:
+            if free_run:
                 # 自由跑没有必过点位，fivePointJson 保持空列表
                 cp_coords, checkpoints = [], []
 
@@ -379,7 +395,17 @@ class RunningTrackBuilder:
         complete = (int(total_distance_m) >= int(sel_distance_m)) and (int(total_time_sec) >= int(sel_run_time_s))
         un_complete_reason = 0 if complete else 10
         avg_step_freq = round(total_steps * 60.0 / total_time_sec) if total_time_sec else 0
-        speed_val = pace_thousandths(total_distance_m, total_time_sec)
+        modern = self.wire_profile == WIRE_MODERN
+        if modern:
+            # 7.4.x：先保留两位小数再 ×1000，末位恒为 0；同时 status 发 0、
+            # geeToken 用本地 GEE 帧生成，原样重放 7.3.92 时仍走 legacy 分支。
+            speed_val = pace_wire_speed(total_distance_m, total_time_sec)
+            status_val = 0
+            gee_token = geetoken.token_for_run(self.uid, self.uuid)
+        else:
+            speed_val = pace_thousandths(total_distance_m, total_time_sec)
+            status_val = 1
+            gee_token = ""
         calorie = int(total_distance_m / 1000.0 * DEFAULT_CALORIE_PER_KM)
 
         speed_buckets, step_buckets = self._build_buckets(
@@ -455,7 +481,7 @@ class RunningTrackBuilder:
             "complete": complete,
             "errorCode": 0,
             "faceCheck": 0,
-            "geeToken": "",
+            "geeToken": gee_token,
             "getPrize": False,
             # 签名侧固定为字符串 "null"，body 侧才是 JSON null
             "goalId": "null",
@@ -466,7 +492,7 @@ class RunningTrackBuilder:
             "speed": speed_val,
             "sportType": self.sport_type,
             "startTime": start_time_ms,
-            "status": 1,
+            "status": status_val,
             "stopTime": stop_time_ms,
             "themeId": 0,
             "totalAscent": total_ascent,
@@ -482,58 +508,118 @@ class RunningTrackBuilder:
             "validTime": total_time_sec,
         }
         signature = compute_sport_signature(sign_fields)
+        original_sign = compute_original_sign(sign_fields) if modern else ""
 
-        save_record: Dict[str, Any] = {
-            "address": "",
-            "allLocJson": all_loc_json,
-            "avgPower": int(physio.get("avgPower", 0)),
-            "avgStepFreq": avg_step_freq,
-            "calorie": calorie,
-            "complete": complete,
-            "errorCode": 0,
-            "faceCheck": 0,
-            "fivePointJson": five_pt_json,
-            "geeToken": "",
-            "getPrize": False,
-            "goalId": None,
-            "isUpload": False,
-            "latitude": points[0].lat,
-            "longitude": points[0].lon,
-            "maxRunTime": DEFAULT_MAX_RUN_TIME,
-            "minSteps": DEFAULT_MIN_STEPS,
-            "policy": policy,
-            "recordUrl": "",
-            "roomId": 0,
-            "runAreaId": run_area_id,
-            # PASS 样本的 segmentJson 是完整分段表（23 段），不是空。
-            # CHEAT 样本为空 —— 这条差异本身就是异常信号，不能再发空。
-            "segmentJson": seg_json_str,
-            "selDistance": sel_distance_m,
-            "selRunTime": sel_run_time_s,
-            "selectedUnid": self.unid,
-            "signature": signature,
-            "speed": speed_val,
-            "speedPerTenSec": speed_list,
-            "sportType": self.sport_type,
-            "startTime": start_time_ms,
-            "status": 1,
-            "stepsPerTenSec": step_list,
-            "stopTime": stop_time_ms,
-            "themeId": 0,
-            "totalAscent": total_ascent,
-            "totalDis": total_distance_m,
-            "totalSteps": total_steps,
-            "totalTime": total_time_sec,
-            "uid": self.uid,
-            "unCompleteReason": un_complete_reason,
-            "unauthorized": 0,
-            "useMobilityTools": 0,
-            "uuid": self.uuid,
-            "validDis": total_distance_m,
-            "validTime": total_time_sec,
-        }
-        if geo_fences_json and geo_fences_json != "[]":
-            save_record["geoFenceJson"] = geo_fences_json
+        if modern:
+            # 官方 7.4.x UploadFormatEntity 的 47 个字段，顺序同样按反编译实体排列。
+            # 轨迹只走 OBS 的 run_data.allLocJson；body 内 allLocJson 为空串。
+            save_record: Dict[str, Any] = {
+                "address": "",
+                "allLocJson": "",
+                "avgPower": int(physio.get("avgPower", 0)),
+                "avgStepFreq": avg_step_freq,
+                "calorie": calorie,
+                "complete": complete,
+                "errorCode": 0,
+                "faceCheck": 0,
+                "fivePointJson": five_pt_json,
+                "geeToken": gee_token,
+                "getPrize": False,
+                "goalId": None,
+                "prizeName": None,
+                "isUpload": False,
+                "latitude": points[0].lat,
+                "longitude": points[0].lon,
+                # 服务端从策略里取这两项，真机报文发 0
+                "maxRunTime": 0,
+                "minSteps": 0,
+                "policy": policy,
+                "recordUrl": "",
+                "roomId": 0,
+                # CreditRunPIml 算完反作弊后把 segmentJson 清成空串再上传；
+                # 完整分段表仍在 OBS 明细的 segment_json 里。
+                "segmentJson": "",
+                "selDistance": sel_distance_m,
+                "selRunTime": sel_run_time_s,
+                "selectedUnid": self.unid,
+                "more": True,
+                "originalSign": original_sign,
+                "signature": signature,
+                "speed": speed_val,
+                "speedPerTenSec": speed_list,
+                "sportType": self.sport_type,
+                "startTime": start_time_ms,
+                "status": 0,
+                "stepsPerTenSec": step_list,
+                "stopTime": stop_time_ms,
+                "themeId": 0,
+                "totalAscent": total_ascent,
+                "totalDis": total_distance_m,
+                "totalSteps": total_steps,
+                "totalTime": total_time_sec,
+                "uid": self.uid,
+                "unCompleteReason": un_complete_reason,
+                "unauthorized": 0,
+                "useMobilityTools": 0,
+                "uuid": self.uuid,
+                "validDis": total_distance_m,
+                "validTime": total_time_sec,
+            }
+            # 自由跑 / 户外跑：官方报文整个省略 fivePointJson（不是空串）。
+            # OBS 的 fixed_point_json 仍保留内层空数组的 envelope。
+            if self.is_free_run:
+                save_record.pop("fivePointJson", None)
+        else:
+            save_record = {
+                "address": "",
+                "allLocJson": all_loc_json,
+                "avgPower": int(physio.get("avgPower", 0)),
+                "avgStepFreq": avg_step_freq,
+                "calorie": calorie,
+                "complete": complete,
+                "errorCode": 0,
+                "faceCheck": 0,
+                "fivePointJson": five_pt_json,
+                "geeToken": "",
+                "getPrize": False,
+                "goalId": None,
+                "isUpload": False,
+                "latitude": points[0].lat,
+                "longitude": points[0].lon,
+                "maxRunTime": DEFAULT_MAX_RUN_TIME,
+                "minSteps": DEFAULT_MIN_STEPS,
+                "policy": policy,
+                "recordUrl": "",
+                "roomId": 0,
+                "runAreaId": run_area_id,
+                # 7.3.92 PASS 样本的 segmentJson 是完整分段表（23 段）。
+                "segmentJson": seg_json_str,
+                "selDistance": sel_distance_m,
+                "selRunTime": sel_run_time_s,
+                "selectedUnid": self.unid,
+                "signature": signature,
+                "speed": speed_val,
+                "speedPerTenSec": speed_list,
+                "sportType": self.sport_type,
+                "startTime": start_time_ms,
+                "status": 1,
+                "stepsPerTenSec": step_list,
+                "stopTime": stop_time_ms,
+                "themeId": 0,
+                "totalAscent": total_ascent,
+                "totalDis": total_distance_m,
+                "totalSteps": total_steps,
+                "totalTime": total_time_sec,
+                "uid": self.uid,
+                "unCompleteReason": un_complete_reason,
+                "unauthorized": 0,
+                "useMobilityTools": 0,
+                "uuid": self.uuid,
+                "validDis": total_distance_m,
+                "validTime": total_time_sec,
+            }
+            if geo_fences_json and geo_fences_json != "[]":
+                save_record["geoFenceJson"] = geo_fences_json
 
         obs_payload = {
             "rrid": gzip_base64_encode(""),

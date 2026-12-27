@@ -169,6 +169,142 @@ def aes128_cbc_decrypt(data: bytes, key: bytes, iv: bytes = bytes(16)) -> bytes:
         raise ValueError("invalid PKCS#7 padding")
     return bytes(out[:-pad_len])
 
+
+# --- Pure Python AES-256 (for the local geeToken frame) ---
+
+def key_expansion_256(key: bytes):
+    """AES-256 key schedule (Nk=8, Nr=14, 60 words)."""
+    if len(key) != 32:
+        raise ValueError("AES-256 key must be 32 bytes")
+    nk, rounds = 8, 14
+    w = [int.from_bytes(key[i:i + 4], 'big') for i in range(0, 32, 4)]
+    for i in range(nk, 4 * (rounds + 1)):
+        temp = w[i - 1]
+        if i % nk == 0:
+            temp = ((temp << 8) | (temp >> 24)) & 0xFFFFFFFF
+            temp = (
+                (S_BOX[(temp >> 24) & 0xFF] << 24)
+                | (S_BOX[(temp >> 16) & 0xFF] << 16)
+                | (S_BOX[(temp >> 8) & 0xFF] << 8)
+                | S_BOX[temp & 0xFF]
+            ) ^ (RCON[i // nk] << 24)
+        elif i % nk == 4:
+            temp = (
+                (S_BOX[(temp >> 24) & 0xFF] << 24)
+                | (S_BOX[(temp >> 16) & 0xFF] << 16)
+                | (S_BOX[(temp >> 8) & 0xFF] << 8)
+                | S_BOX[temp & 0xFF]
+            )
+        w.append(w[i - nk] ^ temp)
+    return w
+
+
+def _aes_add_round_key(state, round_keys, round_index):
+    start = round_index * 4
+    for i in range(16):
+        state[i] ^= (round_keys[start + (i // 4)] >> (24 - 8 * (i % 4))) & 0xFF
+
+
+def _aes_shift_rows(state):
+    return [
+        state[0], state[5], state[10], state[15],
+        state[4], state[9], state[14], state[3],
+        state[8], state[13], state[2], state[7],
+        state[12], state[1], state[6], state[11],
+    ]
+
+
+def _aes_mix_columns(state):
+    for c in range(4):
+        idx = c * 4
+        s0, s1, s2, s3 = state[idx:idx + 4]
+        state[idx] = xtime(s0) ^ (s1 ^ xtime(s1)) ^ s2 ^ s3
+        state[idx + 1] = s0 ^ xtime(s1) ^ (s2 ^ xtime(s2)) ^ s3
+        state[idx + 2] = s0 ^ s1 ^ xtime(s2) ^ (s3 ^ xtime(s3))
+        state[idx + 3] = (s0 ^ xtime(s0)) ^ s1 ^ s2 ^ xtime(s3)
+    return state
+
+
+def aes256_encrypt_block(block: bytes, round_keys) -> bytes:
+    if len(block) != 16:
+        raise ValueError("AES block must be 16 bytes")
+    state = list(block)
+    _aes_add_round_key(state, round_keys, 0)
+    for r in range(1, 14):
+        state = [S_BOX[b] for b in state]
+        state = _aes_shift_rows(state)
+        state = _aes_mix_columns(state)
+        _aes_add_round_key(state, round_keys, r)
+    state = [S_BOX[b] for b in state]
+    state = _aes_shift_rows(state)
+    _aes_add_round_key(state, round_keys, 14)
+    return bytes(state)
+
+
+def aes256_decrypt_block(block: bytes, round_keys) -> bytes:
+    if len(block) != 16:
+        raise ValueError("AES block must be 16 bytes")
+    state = list(block)
+    _aes_add_round_key(state, round_keys, 14)
+    inverse_shift = [
+        0, 13, 10, 7,
+        4, 1, 14, 11,
+        8, 5, 2, 15,
+        12, 9, 6, 3,
+    ]
+    for r in range(13, 0, -1):
+        state = [state[i] for i in inverse_shift]
+        state = [INV_S_BOX[b] for b in state]
+        _aes_add_round_key(state, round_keys, r)
+        for c in range(4):
+            idx = c * 4
+            s0, s1, s2, s3 = state[idx:idx + 4]
+            state[idx] = mul_gf(s0, 0x0e) ^ mul_gf(s1, 0x0b) ^ mul_gf(s2, 0x0d) ^ mul_gf(s3, 0x09)
+            state[idx + 1] = mul_gf(s0, 0x09) ^ mul_gf(s1, 0x0e) ^ mul_gf(s2, 0x0b) ^ mul_gf(s3, 0x0d)
+            state[idx + 2] = mul_gf(s0, 0x0d) ^ mul_gf(s1, 0x09) ^ mul_gf(s2, 0x0e) ^ mul_gf(s3, 0x0b)
+            state[idx + 3] = mul_gf(s0, 0x0b) ^ mul_gf(s1, 0x0d) ^ mul_gf(s2, 0x09) ^ mul_gf(s3, 0x0e)
+    state = [state[i] for i in inverse_shift]
+    state = [INV_S_BOX[b] for b in state]
+    _aes_add_round_key(state, round_keys, 0)
+    return bytes(state)
+
+
+def aes256_cbc_encrypt_pkcs7(data: bytes, key: bytes, iv: bytes) -> bytes:
+    """AES-256-CBC with PKCS#7 padding (used by the GEE token frame)."""
+    if len(iv) != 16:
+        raise ValueError("AES-CBC IV must be 16 bytes")
+    pad_len = 16 - (len(data) % 16)
+    padded = data + bytes([pad_len] * pad_len)
+    round_keys = key_expansion_256(key)
+    out = bytearray()
+    prev = iv
+    for i in range(0, len(padded), 16):
+        block = bytes(b ^ p for b, p in zip(padded[i:i + 16], prev))
+        enc = aes256_encrypt_block(block, round_keys)
+        out.extend(enc)
+        prev = enc
+    return bytes(out)
+
+
+def aes256_cbc_decrypt_pkcs7(data: bytes, key: bytes, iv: bytes) -> bytes:
+    if len(iv) != 16:
+        raise ValueError("AES-CBC IV must be 16 bytes")
+    if not data or len(data) % 16 != 0:
+        raise ValueError("ciphertext length must be a non-zero multiple of 16")
+    round_keys = key_expansion_256(key)
+    out = bytearray()
+    prev = iv
+    for i in range(0, len(data), 16):
+        block = data[i:i + 16]
+        dec = aes256_decrypt_block(block, round_keys)
+        out.extend(b ^ p for b, p in zip(dec, prev))
+        prev = block
+    pad_len = out[-1]
+    if not 1 <= pad_len <= 16 or out[-pad_len:] != bytes([pad_len] * pad_len):
+        raise ValueError("invalid PKCS#7 padding")
+    return bytes(out[:-pad_len])
+
+
 def rsa_pkcs1_v15_encrypt(msg: bytes, n: int, e: int, k_len: int = 128) -> bytes:
     ps_len = k_len - len(msg) - 3
     ps = bytearray()

@@ -9,6 +9,7 @@ import uuid
 from typing import Optional, Dict, Any, Union, Callable, List, Tuple, NamedTuple
 
 from core.client import BaseNetSecClient
+from config_loader import get_default_center
 from core.pace import (
     format_pace,
     format_pace_range,
@@ -33,6 +34,7 @@ from .realism import PaceProfile, physiological_profile, personal_style, MIN_HIS
 from .compliance import ComplianceValidator
 from .geometry import polygon_area_m2
 from .kinematics import validate_kinematics
+from .wire import WIRE_LEGACY, WIRE_MODERN, normalize_wire_profile
 from . import riskguard
 from core.ledger import RunLedger
 
@@ -353,7 +355,8 @@ class RunningClient(BaseNetSecClient):
                  device_config: Optional[Dict[str, Any]] = None,
                  proxy: Optional[str] = None,
                  checkpoint_tolerance_m: float = 15.0,
-                 ledger: Optional[RunLedger] = None):
+                 ledger: Optional[RunLedger] = None,
+                 wire_profile: str = WIRE_LEGACY):
         super().__init__(uid=uid, token=token, unid=unid, device_config=device_config, proxy=proxy)
         # telemetry 必须与业务通道共用代理：否则埋点走直连、业务走代理，
         # 服务端会看到同一账号在同一时刻来自两个出口 IP —— 这是比任何字段
@@ -368,6 +371,11 @@ class RunningClient(BaseNetSecClient):
         # 允许注入是为了让测试用临时文件 —— 共用真实账本会让用例之间
         # 通过磁盘状态互相影响（跑到第 N 个用例时被自己的历史阻断）。
         self.ledger = ledger if ledger is not None else RunLedger()
+        # 库的默认值保持 legacy（7.3.92 样本契约）；主程序入口 SportClient792
+        # 会显式传入 config.ini [protocol] wire_profile（默认 modern）。
+        self.wire_profile = normalize_wire_profile(wire_profile)
+        # [anchor] lat/lng：无围栏学校与自由跑的默认校区锚点（命令行 center 优先）
+        self.default_center = get_default_center()
 
     def set_credentials(self, uid: Optional[Union[int, str]], token: Optional[str], unid: Optional[Union[int, str]] = None):
         super().set_credentials(uid, token, unid)
@@ -456,13 +464,15 @@ class RunningClient(BaseNetSecClient):
                          realism: bool = True,
                          simulate_physical_time: bool = True,
                          match_history: bool = False,
-                         risk_check: bool = True) -> RunningSubmissionResult:
+                         risk_check: bool = True,
+                         center: Optional[Tuple[float, float]] = None) -> RunningSubmissionResult:
         """按照 7.3.92 实机抓包全时序规范执行拟人跑步结算全流程
 
         参数:
             target_distance_m: 目标距离(米)
             target_time_sec: 目标时长(秒)
-            sport_type: 跑步类型 1=计分跑 6=自由跑
+            sport_type: 1=计分跑 4=自由跑 6=户外跑（4/6 走 runMode=2、无围栏）
+            center: 自由跑/户外跑的轨迹锚点 (lat, lng)；不传时尝试取校区围栏锚点
             progress_callback: 进度回调函数
             realism: 是否启用拟真增强(配速曲线/生理参数波动/GPS抖动)
             simulate_physical_time: 是否模拟真实物理时间等待(默认True)
@@ -494,7 +504,7 @@ class RunningClient(BaseNetSecClient):
             return RunningSubmissionResult(success=False, message="缺少鉴权凭据 (uid/token)")
 
         setup, failure = self._prepare_run(sport_type, target_distance_m,
-                                           target_time_sec, log)
+                                           target_time_sec, log, center=center)
         if failure is not None:
             return failure
 
@@ -576,24 +586,31 @@ class RunningClient(BaseNetSecClient):
 
     # ---------------------------------------------------------------- 阶段 1
     def _prepare_run(self, sport_type: int, target_distance_m: int, target_time_sec: int,
-                     log) -> Tuple[Optional[_RunSetup], Optional[RunningSubmissionResult]]:
+                     log, center: Optional[Tuple[float, float]] = None
+                     ) -> Tuple[Optional[_RunSetup], Optional[RunningSubmissionResult]]:
         """拉学校规则、校准时钟、取围栏与打卡点。
 
         返回 ``(上下文, None)`` 表示成功；``(None, 失败结果)`` 表示应当中止。
         """
-        # Use the same school policy for point issuance and record construction.
-        rule = self.policy.get_run_policy(run_mode=sport_type)
+        # 策略的 runMode 与报文的 sportType 不是同一个枚举：
+        # 1=校园记分跑 → runMode=1；4(自由跑)/6(户外跑) → runMode=2。
+        # 旧实现把 sportType 直接当 runMode 传，6 会去查不存在的 runMode=6。
+        free_run = sport_type in (4, 6)
+        run_mode = 2 if free_run else sport_type
+        rule = self.policy.get_run_policy(run_mode=run_mode)
         if rule is None:
             return None, RunningSubmissionResult(success=False, message="未取得学校规则，停止提交")
         try:
             minimum_distance = rule.min_distance
             minimum_time = int((rule.raw.get("runRuleModel") or {}).get("minRunTime", 0))
             policy = int(rule.raw.get("policy", 1))
-            if minimum_distance <= 0 or minimum_time < 0:
+            # 自由跑/户外跑（runMode=2）不参与学期考核，策略可能给出 0 门槛；
+            # 记分跑仍要求正的最低里程与合法的非负时长。
+            if (minimum_distance < 0 if free_run else minimum_distance <= 0) or minimum_time < 0:
                 raise ValueError("学校距离或时长规则无效")
         except (TypeError, ValueError, AttributeError) as exc:
             return None, RunningSubmissionResult(success=False, message=f"学校规则无法解析: {exc}")
-        log(f"学校规则: 最低距离={minimum_distance}m 最低时长={minimum_time}s")
+        log(f"学校规则: runMode={run_mode} 最低距离={minimum_distance}m 最低时长={minimum_time}s")
 
         # 1. 冷启动时间校准与行为埋点
         st1 = self.profile.get_server_time()
@@ -603,11 +620,102 @@ class RunningClient(BaseNetSecClient):
             self.telemetry.send_startup_pv(uid=int(self.uid), unid=int(self.unid))
             self.telemetry.send_page_exposure(unid=int(self.unid))
 
+        run_uuid = str(uuid.uuid4())
+        if center is None:
+            center = self.default_center
+        if free_run:
+            # 自由跑 / 户外跑：不拉围栏、不拉打卡点（打卡点接口 5 分钟限 3 次），
+            # 轨迹围绕锚点自由生成；官方报文省略 fivePointJson。
+            anchor = center
+            if anchor is None:
+                # 未显式给锚点时，只做一次只读的校区围栏查询来取起点；
+                # 查不到就明确失败，不生成一个没有位置依据的轨迹。
+                try:
+                    campus_fences = self.policy.get_geo_fence()
+                except Exception:
+                    campus_fences = []
+                for campus in campus_fences or []:
+                    pts = getattr(campus, "polygon_points", None) or []
+                    if pts:
+                        anchor = (float(pts[0].lat), float(pts[0].lng))
+                        break
+            if anchor is None:
+                return None, RunningSubmissionResult(
+                    success=False,
+                    message="自由跑需要轨迹锚点：请传 --center lat,lng（或在本校围栏可用时直接运行）")
+            try:
+                center_lat, center_lng = float(anchor[0]), float(anchor[1])
+            except (TypeError, ValueError, IndexError):
+                return None, RunningSubmissionResult(success=False, message="自由跑锚点格式应为 (lat, lng)")
+            log(f"自由跑: runMode={run_mode} sportType={sport_type} 锚点=({center_lat:.6f},{center_lng:.6f}) "
+                "跳过围栏与打卡点")
+            stop_time_ms = now_ms
+            start_time_ms = stop_time_ms - (target_time_sec * 1000)
+            total_steps = _derive_total_steps(rule, target_distance_m, target_time_sec)
+            return _RunSetup(
+                rule=rule,
+                fences=[],
+                fence=None,
+                fence_polygon=None,
+                checkpoints=[],
+                center_lat=center_lat,
+                center_lng=center_lng,
+                run_uuid=run_uuid,
+                now_ms=now_ms,
+                start_time_ms=start_time_ms,
+                stop_time_ms=stop_time_ms,
+                total_steps=total_steps,
+                minimum_distance=minimum_distance,
+                minimum_time=minimum_time,
+                policy=policy,
+            ), None
+
         # 2. 拉取电子围栏与打卡点
         fences = self.policy.get_geo_fence()
-        run_uuid = str(uuid.uuid4())
         if not fences:
-            return None, RunningSubmissionResult(success=False, message="未取得电子围栏锚点，无法生成合规轨迹")
+            # 部分学校（实测服务端确实返回空围栏）就是不下发电子围栏：
+            # raw geoFences=null，runMode=1 的 geoFence.geoFences=[]。计分跑仍然要求
+            # 「经过必经点位 / 至少通过2个普通点位」，所以不能就此放弃：
+            # 用调用方给的校区锚点直接查官方点位，轨迹按点位几何规划（无围栏约束）。
+            if sport_type != 1:
+                return None, RunningSubmissionResult(success=False, message="未取得电子围栏锚点")
+            if center is None:
+                return None, RunningSubmissionResult(
+                    success=False,
+                    message="该校未配置电子围栏，计分跑需要校区锚点：请传 --center lat,lng")
+            try:
+                center_lat, center_lng = float(center[0]), float(center[1])
+            except (TypeError, ValueError, IndexError):
+                return None, RunningSubmissionResult(success=False, message="校区锚点格式应为 (lat, lng)")
+            log(f"电子围栏: 服务端未配置（空）→ 无围栏计分跑，锚点=({center_lat:.6f},{center_lng:.6f})")
+            live = self.policy.get_run_checkpoints(
+                minimum_distance, center_lat, center_lng, -1, run_uuid)
+            if not live:
+                reason = self.policy.last_checkpoint_error or "点位接口返回空"
+                return None, RunningSubmissionResult(
+                    success=False, message=f"无围栏计分跑未取得官方打卡点: {reason}")
+            checkpoints = [point.as_checkpoint() for point in live]
+            log(f"官方点位: 成功 来源=pointsResModels 点数={len(checkpoints)}（无围栏直查）")
+            stop_time_ms = now_ms
+            start_time_ms = stop_time_ms - (target_time_sec * 1000)
+            total_steps = _derive_total_steps(rule, target_distance_m, target_time_sec)
+            return _RunSetup(
+                rule=rule,
+                fences=[],
+                fence=None,
+                fence_polygon=None,
+                checkpoints=checkpoints,
+                center_lat=center_lat,
+                center_lng=center_lng,
+                run_uuid=run_uuid,
+                now_ms=now_ms,
+                start_time_ms=start_time_ms,
+                stop_time_ms=stop_time_ms,
+                total_steps=total_steps,
+                minimum_distance=minimum_distance,
+                minimum_time=minimum_time,
+                policy=policy,
+            ), None
         fence = fences[0]
 
         # 围栏多边形存在性先判空，再取首点（顺序颠倒时无顶点围栏会直接抛异常）
@@ -763,7 +871,8 @@ class RunningClient(BaseNetSecClient):
         total_ascent = int(physio.pop("totalAscent", 0)) if physio else 0
 
         builder = RunningTrackBuilder(uid=int(self.uid), unid=int(self.unid or 0),
-                                      sport_type=sport_type, uuid_str=setup.run_uuid, rng=rng)
+                                      sport_type=sport_type, uuid_str=setup.run_uuid, rng=rng,
+                                      wire_profile=self.wire_profile)
 
         # 3. 拟人运动学轨迹生成
         try:
@@ -817,7 +926,7 @@ class RunningClient(BaseNetSecClient):
                 # 下发的 raw —— 下发的顶点经度字段叫 `glon`/`lon`，而真机回传
                 # 时是 `glng`/`lng`。字段名不对，服务端就取不到围栏坐标，
                 # App 里画不出绿框，两天后复核判记录失效。
-                geo_fences_json=build_geo_fences_json(setup.fences),
+                geo_fences_json=build_geo_fences_json(setup.fences or []),
                 total_ascent=total_ascent,
                 physio=physio,
                 jitter_buckets=realism
@@ -880,7 +989,7 @@ class RunningClient(BaseNetSecClient):
                 message="本地合规自检未通过: " + "; ".join(compliance.issues))
         log(f"合规自检: 通过 {compliance.summary()}")
 
-        kinematics = validate_kinematics(save_record, gps_points)
+        kinematics = validate_kinematics(save_record, gps_points, wire_profile=self.wire_profile)
         if not kinematics.passed:
             log(f"一致性自检: 失败 原因={kinematics.summary()}")
             return None, RunningSubmissionResult(

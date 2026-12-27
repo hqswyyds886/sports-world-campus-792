@@ -128,6 +128,25 @@ class SolveWiringTests(unittest.TestCase):
 
         self.assertNotIn("PLAYWRIGHT_PATH", captured["env"])
 
+    def test_chromium_path_reaches_child_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = os.path.join(tmp, "msedge.exe")
+            _touch(exe)
+            cfg = dict(EMPTY_CFG, chromium_path=exe)
+            captured = {}
+
+            def fake_run(cmd, env=None, **kwargs):
+                captured["env"] = dict(env or {})
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+
+            with patch.object(config_loader, "get_captcha_config", return_value=cfg), \
+                 patch.object(captcha.subprocess, "run", side_effect=fake_run):
+                with self.assertRaises(RuntimeError):
+                    captcha.GeetestV4Solver().solve(timeout_sec=5)
+
+        self.assertEqual(captcha.os.path.normpath(captured["env"]["CHROMIUM_PATH"]),
+                         os.path.normpath(exe))
+
 
 if __name__ == "__main__":
     unittest.main()

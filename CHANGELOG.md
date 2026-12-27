@@ -7,7 +7,114 @@
 
 ## [Unreleased]
 
-（暂无）
+- 运动世界 0.4.1 / run-history 0.2.1：核对同一记录的日期、距离与时长字段；减少里程累加误差，统一显示舍入并修复学期目标临界值误判。详情可查看导入的米数。
+
+- [运动世界桌面预览版 0.4.0](desktop/README.md)：增加逐条导入审阅、无日期提示、本地快照校验和按真实时间间隔绘制的趋势图；仅对绘图降采样，保留原始日汇总。
+
+- 新增[运动世界桌面预览版 0.3.0](desktop/README.md)：Windows 原生窗口、SQLite 本地存储、趋势图、学期目标、日历、导入去重及单文件网页版。
+- 新增独立 Rust 工具 [run-history 0.2.0](rust/README.md)，支持本地 JSON 和 CSV 运动历史汇总、日期筛选、月报和仅含日期、米数、秒数的 CSV 导出。
+
+---
+
+## [2.0.0] - 2026-12-27
+
+结算报文对齐到 7.4.x 形态（`wire_profile = modern`，默认），把「字段自洽但不像真机」
+的几处机器指纹补掉；原 7.3.92 报文完整保留为 `legacy`。参考实现：
+[IRmsk/pace-forge](https://github.com/IRmsk/pace-forge)（7.4.20–7.4.30 脱壳核对、
+真机 golden 报文与 GEE token 黄金向量）。
+
+### 新增
+
+- **本地 `geeToken` 生成**（`core/geetoken.py`、`core/crypto.py`）
+  - 官方提交里的 `geeToken` 不是空串，而是本地用固定 32 字节 key 做 AES-256-CBC
+    得到的 `GEE\0` v5 帧：`magic(4) | ver(1) | iv(16 ASCII hex) | len(4 BE) | cipher`，
+    整体 Base64。IV = `hex(random4 || sha256(plain)[:4])`，明文是固定键序的紧凑 JSON
+    `{"uid":"...","uuid":"...","scene":7}`。
+  - 纯 Python 补了 AES-256 密钥扩展、单块加解密与 CBC/PKCS#7，与 pace-forge
+    黄金向量 `R0VFAAUxMTIyMzM0NDAxNWFiZDdmAAAAECc8nwc1mlvLNbq5fbAGXQs=` 逐字节一致。
+  - 空 `geeToken` 会让服务端接收记录却把点位标成「未通过校验」，表现为轨迹干净但
+    「通过点位」恒为 false；modern 档下 `sign_fields` 与 body 使用同一个新 token。
+- **`originalSign` 双签名**（`running/wire.py`）
+  - 与加盐 MD5 的 `signature` 同时生成：31 个签名字段跳过 `null`/`signature`/
+    `originalSign`，布尔转小写，按**原始大小写敏感**键名排序，`k=v&...` 直接拼接，
+    不加盐、不做 MD5。modern body 中位于 `more` 与 `signature` 之间。
+- **记录级 `speed` 的真机舍入口径**（`core/pace.py::pace_wire_speed`）
+  - 官方 `UploadFormatEntity.setSpeed` 先保留两位小数再 ×1000：`round_half_up(配速×100)×10`，
+    结果恒为 10 的倍数（2150m/760s：旧 5891 → 新 5890）。`signature`/`originalSign`
+    与 body 使用同一个新值。
+- **自由跑 / 户外跑真正可用**（`running/client.py`、`running/builder.py`）
+  - `sportType` 与 `runMode` 解耦：`1→runMode=1`，`4(自由跑)/6(户外跑)→runMode=2`；
+    旧实现把 6 当 runMode 传。4/6 不拉围栏、不拉打卡点，轨迹围绕锚点生成。
+  - modern 档自由跑 body **整个省略** `fivePointJson`（记分跑仍发完整 envelope）；
+    OBS 的 `fixed_point_json` 仍是内层为空数组的 envelope。
+  - 主 CLI 新增 `--mode 4|6` 与 `--center lat,lng`（自由跑锚点；不传时只读尝试取
+    校区围栏首点作锚点）。策略门槛允许 0 里程/0 时长。
+- **无围栏学校计分跑**（`running/client.py`、`config_loader.py`）
+  - 实测账号所在学校 `runMode=1` 的 `geoFence.geoFences=[]`，围栏接口
+    `geoFences=null`：服务端确实没有下发电子围栏，但计分跑仍要求经过官方打卡点。
+    旧实现遇空围栏直接报「未取得电子围栏锚点」，计分跑完全走不通。
+  - 现支持 `[anchor] lat/lng`（GCJ-02）或 `--center lat,lng` 指定校区锚点（命令行优先）：
+    空围栏时直接用锚点调用官方点位接口 `/api/v560/get/1/distance/{最低里程}`，
+    拿到 `pointsResModels` 后按点位几何规划轨迹，不向服务端伪造围栏回显
+    （`geoFencesJson=[]`、envelope `runAreaId=-1`）。无锚点时明确报错，不盲猜位置。
+  - 该路径同时作为自由跑/户外跑未显式给 `--center` 时的首选锚点。
+- **验证码浏览器可配置**（`login/captcha.py`、`config_loader.py`）
+  - `[captcha]` 新增 `chromium_path`（也支持环境变量 `CHROMIUM_PATH`），指向本机已装的
+    `msedge.exe`/`chrome.exe` 即可作为 Playwright 的 `executablePath`，无需下载与
+    npm 包版本匹配的 Chromium。本次真实登录即用系统 Edge 通过极验。
+
+### 变更
+
+- **modern body 严格对齐官方 47 字段**（`running/builder.py`）
+  - 字段与顺序：`address, allLocJson, avgPower, avgStepFreq, calorie, complete,
+    errorCode, faceCheck, fivePointJson, geeToken, getPrize, goalId, prizeName,
+    isUpload, latitude, longitude, maxRunTime, minSteps, policy, recordUrl, roomId,
+    segmentJson, selDistance, selRunTime, selectedUnid, more, originalSign,
+    signature, speed, speedPerTenSec, sportType, startTime, status, stepsPerTenSec,
+    stopTime, themeId, totalAscent, totalDis, totalSteps, totalTime, uid,
+    unCompleteReason, unauthorized, useMobilityTools, uuid, validDis, validTime`。
+  - `allLocJson=""`（轨迹只走 OBS `run_data.allLocJson`）、`maxRunTime=0`、
+    `minSteps=0`、`status=0`、`more=true`、`prizeName=null`；顶层不再带
+    `runAreaId` / `geoFenceJson`（围栏回显仍在 `fivePointJson` envelope 内）。
+  - `segmentJson=""`：官方客户端算完分段反作弊后把 body 字段清空再上传；完整分段表
+    继续写在 OBS `segment_json`，圈表、步频/速度桶照旧。
+- **报文形态开关**：`config_loader.get_wire_profile()` 读取 `[protocol] wire_profile`，
+  默认 `modern`；环境变量 `SPORT_WIRE_PROFILE` 优先。`RunningTrackBuilder` /
+  `RunningClient` 的库默认值仍是 `legacy`，主入口 `SportClient792` 显式传入配置值。
+  `legacy` 分支的字段、签名、速度舍入与旧测试完全未变，便于对拍历史样本。
+- **`validate_kinematics(..., wire_profile="modern")`**：按两位小数口径校验
+  `speed`；modern body 的轨迹点由调用方传入，不再要求 body 内 `allLocJson` 非空。
+- 版本 `2.0.0`（2026-12-27），README / VERSION / config.ini.example 同步。
+
+### 验证
+
+| 项目 | 结果 |
+|---|---|
+| AES-256 GEE token 黄金向量 | 与 pace-forge 逐字节一致 |
+| `python -m unittest discover -p "test_*.py"` | 393 通过，31 跳过（新增 `test_wire_modern.py` 21 项 + captcha 环境 1 项） |
+| `python smoke.py` | 5/5 通过 |
+| modern 记分跑离线全链路 | 47 字段、双签名互校、geeToken 可解密、OBS 段落非空、一致性自检通过 |
+| modern 自由跑离线全链路 | 请求 `runMode=2`、不碰围栏/打卡点接口、46 字段（无 fivePointJson） |
+| **真实账号在线提交（modern 记分跑，无围栏学校）** | 实跑 2100m/780s，**服务端回读 `status=0`、`isCheat=0`、`complete=true`**；见下 |
+
+### 实机验证（2026-12-27）
+
+- 通过真实账号登录（极验通过）后，以默认 `modern` 档提交 1 条计分跑：
+  `distance=2100m`、`time=780s`、锚点取自本人历史 OBS 轨迹首点。提交链路日志：
+  官方点位 5 个（`pointsResModels`，无围栏直查）→ 本地合规 5/5 与一致性自检通过 →
+  双 key OBS 上传成功 → 成绩结算成功。
+- 提交后按记录号回读详情：
+  - `status=0`、`isCheat=0`、`stepFreqStatus=0`、`unCompleteReason=0`、`complete=true`；
+  - `validDis=2100.0`、`validTime=780`、`totalDis=2100.0`、`totalTime=780.0`；
+  - `speed=6.19`（提交 `6190`）、`avgStepFreq=171`、`avgPower=201`、`calorie=130`、
+    `totalAscent=15`、`jsonFromObs=1`、`fivePointJson=""`、`allLocJson=null`；
+  - `reasonList` 四条全部 `completeStatus=1`：`type=2 经过必经点位`、
+    `type=3 至少通过2个普通点位`、`type=1 最少要跑2.00公里`、
+    `type=12 配速控制在3′00″-9′00″`。
+  这证明「7.4.x 报文 + 现有 7.3.92 `appVersion` 头」当前可被服务端接受并正常入账。
+- 仍未验证：服务端宣称的**事后延迟复核**（不是提交即时判定），本轮只回读了立即裁定；
+  `sportType=4/6` 自由跑/户外跑仅离线全链路通过，尚未在线提交；
+  TLS/HTTP2 指纹、`appVersion` 头版本、埋点上报仍与本项目不同，本轮未改。
 
 ---
 

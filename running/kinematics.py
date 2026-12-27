@@ -13,8 +13,10 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
+from core.pace import pace_wire_speed
 from .geometry import haversine
 from .models import GpsPoint
+from .wire import WIRE_LEGACY, WIRE_MODERN
 
 
 @dataclass
@@ -110,8 +112,14 @@ def validate_kinematics(save_record: Dict[str, Any],
                          gps_points: Optional[Sequence[GpsPoint]] = None,
                          total_distance_m: Optional[int] = None,
                          total_time_sec: Optional[int] = None,
-                         total_steps: Optional[int] = None) -> KinematicsReport:
-    """对结算报文执行完整的一致性交叉校验。"""
+                         total_steps: Optional[int] = None,
+                         wire_profile: str = WIRE_LEGACY) -> KinematicsReport:
+    """对结算报文执行完整的一致性交叉校验。
+
+    ``wire_profile='modern'`` 时记录级 speed 按 7.4.x 的
+    ``round(配速, 2) × 1000`` 口径校验；GPS 点由调用方通过 ``gps_points``
+    传入，因为官方 7.4.x body 的 allLocJson 恒为空串、轨迹只在 OBS 明细里。
+    """
     report = KinematicsReport()
 
     distance_m = total_distance_m if total_distance_m is not None else save_record.get("totalDis")
@@ -168,8 +176,11 @@ def validate_kinematics(save_record: Dict[str, Any],
     #    时长/(距离/1000)/60 的差全部小于 0.005。若按 totalDis/totalTime×1000
     #    填（即 m/s），4080m/2180s 会变成 1872 → 服务端读作 1.872 分/km，
     #    判「配速控制在2′00″-10′00″」未达标（rrid=1350559546 的真因）。
-    expected_speed = (round(time_sec / (distance_m / 1000.0) / 60.0 * 1000)
-                      if distance_m > 0 else 0)
+    if wire_profile == WIRE_MODERN:
+        expected_speed = pace_wire_speed(distance_m, time_sec)
+    else:
+        expected_speed = (round(time_sec / (distance_m / 1000.0) / 60.0 * 1000)
+                          if distance_m > 0 else 0)
     actual_speed = save_record.get("speed")
     if actual_speed is not None and int(actual_speed) != expected_speed:
         report.add_issue("speed",

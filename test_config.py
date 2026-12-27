@@ -218,7 +218,8 @@ class GetterShapeTests(_TempConfigCase):
 
     def test_captcha_defaults_to_empty(self):
         self.assertEqual(get_captcha_config(),
-                         {"node_executable": "", "node_path": "", "playwright_path": ""})
+                         {"node_executable": "", "node_path": "", "playwright_path": "",
+                          "chromium_path": ""})
 
     def test_base_dir_points_at_package_root(self):
         base = get_base_dir()

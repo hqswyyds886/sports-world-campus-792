@@ -154,13 +154,14 @@ def do_rules(mode=1):
     client = _new_client()
     if not client.token:
         return {"ok": False, "message": "未登录"}
-    rule = client.get_run_policy(run_mode=mode)
+    run_mode = 2 if mode in (4, 6) else mode
+    rule = client.get_run_policy(run_mode=run_mode)
     fences = client.get_geo_fences()
     if not rule:
         reason = client.policy.last_policy_error or "规则查询为空"
         _log(f"跑步规则: 失败 {reason}")
         return {"ok": False, "message": reason}
-    data = {"模式": "计分跑" if mode == 1 else "自由跑",
+    data = {"模式": {1: "计分跑", 4: "自由跑", 6: "户外跑"}.get(mode, str(mode)),
             "单日上限": f"{rule.day_goal}m", "单次最低": f"{rule.min_distance}m",
             "配速区间": rule.speed_range_text(),
             "步频区间": f"{rule.step_bottom}~{rule.step_top} 步/分",

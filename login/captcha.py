@@ -174,6 +174,11 @@ class GeetestV4Solver:
         if playwright_path and os.path.isdir(playwright_path):
             env["PLAYWRIGHT_PATH"] = playwright_path
 
+        # 本机已安装的 Edge/Chrome 可作为 Playwright 的可执行文件，免下载对应浏览器。
+        chromium_path = captcha_cfg.get("chromium_path")
+        if chromium_path and os.path.isfile(chromium_path):
+            env["CHROMIUM_PATH"] = chromium_path
+
         proc = subprocess.run(
             cmd,
             env=env,
@@ -196,4 +201,3 @@ class GeetestV4Solver:
                 )
 
         raise RuntimeError(f"极验滑块识别失败 (退出码 {proc.returncode}):\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}")
-

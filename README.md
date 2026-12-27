@@ -1,11 +1,24 @@
 # 运动世界校园 7.3.92 协议套件
 
-[![version](https://img.shields.io/badge/version-1.1.1-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-2.0.0-blue)](CHANGELOG.md)
 [![target](https://img.shields.io/badge/target%20app-7.3.92-green)](VERSION.md)
 [![protocol](https://img.shields.io/badge/NetSecKit-4.2.4-orange)](FINDINGS.md)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
+**运动世界 0.4.1 · 日落山脊**：[Windows 桌面版与单文件网页版](desktop/README.md) 支持离线导入审阅、运动趋势、学期目标、运动日历与记录管理。也可使用 [Rust 命令行工具](rust/README.md)。与下方 Python 工具独立运行。
+
 纯 Python 实现的运动世界校园 7.3.92 协议客户端，支持跑步提交、拟真增强、Web 控制台等功能。
+
+> **2.0.0 报文方向**：默认 `modern` 档，结算报文对齐 7.4.x —— 本地生成非空
+> `geeToken`（AES-256 GEE 帧）、`originalSign` + `signature` 双签名、两位小数
+> `speed`、47 字段 body、body `segmentJson` 清空而 OBS 保留完整分段；支持
+> `sportType=4/6` 自由跑/户外跑（`runMode=2`、不拉围栏/打卡点、省略
+> `fivePointJson`）。原 7.3.92 形态保留为 `legacy`。
+> 详见 [CHANGELOG.md](CHANGELOG.md) 与 [FINDINGS.md](FINDINGS.md)。
+>
+> **实机已验证（2026-12-27）**：真实账号提交 2100m / 780s 计分跑，
+> 服务端回读 `status=0`、`isCheat=0`、`validDis=2100.0`、
+> `validTime=780`，`reasonList` 四项（必经点位 / 两个普通点 / 2km / 配速）全绿。
 
 > **版本 1.1.0** · 2026-11-24 · 双 key 写入 + avgPower 真值 + 跨记录体检
 >
@@ -45,6 +58,9 @@
 ## 特性
 
 - ✅ **完整协议实现**：登录认证、规则查询、围栏获取、轨迹生成、跑步提交、历史记录
+- ✅ **7.4.x 报文形态（modern，默认）**：本地 `geeToken`、`originalSign` 双签名、记录级 `speed` 两位小数、官方 47 字段 body；`[protocol] wire_profile = legacy` 可回到 7.3.92 原样对拍
+- ✅ **自由跑 / 户外跑**：`--mode 4` 自由跑、`--mode 6` 户外跑，走 `runMode=2`，无需围栏/打卡点，可用 `--center lat,lng` 指定锚点
+- ✅ **无围栏学校计分跑**：`geoFences=null` 时用 `[anchor] lat/lng` 或 `--center` 作校区锚点直查官方打卡点并生成轨迹
 - ✅ **拟真增强**：配速波动、生理字段（心率/步频/触地时间/垂直振幅/VO2max）、分桶抖动、物理时间模拟
 - ✅ **灵活配置**：INI 配置文件 + 环境变量 + 代码默认值三级回退
 - ✅ **命令行工具**：支持批量测试、自定义设备指纹、跳过物理时间
@@ -115,6 +131,44 @@ python cli.py --run --no-physical-time --distance 2000 --time-sec 700
 ```
 
 跳过物理时间模拟，仅保留网络延迟，适用于批量测试或验证逻辑。
+
+#### 自由跑 / 户外跑（不参与学期记分）
+
+```bash
+# 自由跑 sportType=4，走 runMode=2，不拉围栏与打卡点；锚点取校区围栏首点时可不传 --center
+python cli.py --run --mode 4 --center 30.123456,120.123456 --distance 3000 --time-sec 1080
+
+# 户外跑 sportType=6，同样走 runMode=2
+python cli.py --run --mode 6 --center 30.123456,120.123456 --distance 2000 --time-sec 720
+```
+
+#### 无围栏学校 / 校区锚点
+
+若 `/api/v1/getGeoFenceForRun` 返回 `geoFences=null`（如本次实测学校），计分跑与
+自由跑都需要一个校区附近的 GCJ-02 锚点。写入 `config.ini` 后可直接运行，无需每次带 `--center`：
+
+```ini
+[anchor]
+lat = 30.123456
+lng = 120.123456
+```
+
+命令行 `--center lat,lng` 优先于 `[anchor]`。锚点通常取本人历史 OBS 轨迹的第一个点的
+`gLat/gLng` 即可；无围栏计分跑会用它请求官方点位接口，命中本次下发的全部固定点与普通点。
+
+#### 报文形态切换
+
+`config.ini`：
+
+```ini
+[protocol]
+# 默认：7.4.x 官方报文；legacy = 7.3.92 旧形态
+wire_profile = modern
+```
+
+临时覆盖：`SPORT_WIRE_PROFILE=legacy python cli.py --run ...`。`RunningTrackBuilder`
+与 `RunningClient` 直接作为库调用时默认仍是 `legacy`；主入口 `SportClient792`
+读取配置（默认 `modern`）。离线金标准/向量值见 `test_wire_modern.py`。
 
 #### 禁用拟真增强
 
@@ -237,13 +291,16 @@ proxy_url = http://127.0.0.1:8080
 node_executable = C:\Program Files\nodejs\node.exe
 node_path = C:\nodejs\node_modules
 playwright_path = C:\nodejs\node_modules
+# 可选：用系统已装的 Edge/Chrome 充当 Playwright 浏览器，免下载 chromium
+chromium_path = C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
 ```
 
-滑块验证码由 Node + Playwright 求解，三项都留空则自动探测：
+滑块验证码由 Node + Playwright 求解，前三项留空则自动探测；`chromium_path` 留空时交给 Playwright 自带浏览器：
 
 - 探测顺序：环境变量 → 本段配置 → `npm root -g` → Node 安装布局 → 常见位置
 - 登录报「未找到 playwright 模块」时，报错里会列出**已经尝试过哪些路径**，照着填 `playwright_path` 即可
 - 想让项目自带一份依赖：在项目根目录执行 `npm install playwright`
+- Playwright 自带浏览器版本缺失/未下载时，填 `chromium_path` 指向本机 `msedge.exe` 或 `chrome.exe` 即可（对应值会注入子进程环境变量 `CHROMIUM_PATH`）
 
 `node_path` 是模块搜索路径（等价于 `NODE_PATH`），多个目录用 `;` 分隔（Linux/macOS 用 `:`）。
 

@@ -7,6 +7,7 @@ if cur_dir not in sys.path:
     sys.path.insert(0, cur_dir)
 
 from core.config import load_customer_device
+from config_loader import get_wire_profile
 from login.client import LoginClient
 from login.models import LoginResult
 from account.client import ProfileClient
@@ -45,7 +46,9 @@ class SportClient792:
         self.telemetry = TelemetryClient(device_config=self.device_config, proxy=proxy)
         self.profile = ProfileClient(uid=self.uid, token=self.token, unid=self.unid, device_config=self.device_config, proxy=proxy)
         self.policy = PolicyClient(uid=self.uid, token=self.token, unid=self.unid, device_config=self.device_config, proxy=proxy)
-        self.running = RunningClient(uid=self.uid, token=self.token, unid=self.unid, device_config=self.device_config, proxy=proxy)
+        self.running = RunningClient(uid=self.uid, token=self.token, unid=self.unid,
+                                     device_config=self.device_config, proxy=proxy,
+                                     wire_profile=get_wire_profile())
         self.history = HistoryClient(uid=self.uid, token=self.token, unid=self.unid, device_config=self.device_config, proxy=proxy)
         self.ads = AdClient(uid=self.uid, token=self.token, unid=self.unid, device_config=self.device_config, proxy=proxy)
 
@@ -86,7 +89,7 @@ class SportClient792:
     def get_semester_progress(self, run_mode: int = 1) -> Optional[SemesterInfo]:
         return self.policy.get_semester_info(run_mode=run_mode)
 
-    # 4. 跑步提交子系统 (支持 sport_type=1 计分跑 与 sport_type=6 自由跑)
+    # 4. 跑步提交子系统 (sport_type=1 计分跑 / 4 自由跑 / 6 户外跑)
     def execute_run(self,
                     target_distance_m: int = 2150,
                     target_time_sec: int = 760,
@@ -95,11 +98,14 @@ class SportClient792:
                     simulate_physical_time: bool = True,
                     progress_callback: Optional[Callable[[str], None]] = None,
                     match_history: bool = False,
-                    risk_check: bool = True) -> RunningSubmissionResult:
+                    risk_check: bool = True,
+                    center: Optional[Any] = None) -> RunningSubmissionResult:
         """
         全时序拟人跑步提交流程：
         - sport_type=1: 计分跑（校园考核，强制经过 5 个必经打卡点与围栏范围）；
-        - sport_type=6: 自由跑（阳光跑，自由路线，无需必经打卡点）。
+        - sport_type=4: 自由跑（runMode=2，自由路线，报文省略 fivePointJson）；
+        - sport_type=6: 户外跑（同样走 runMode=2，不计入记分）；
+        - center: 自由跑/户外跑锚点 (lat, lng)，不传时尝试取校区围栏锚点。
         - realism=True 时启用拟真增强（配速波动 / 生理字段 / 分桶抖动），False 回退纯均分合成。
         - simulate_physical_time=True 时模拟真实物理时间（跑前准备1-3分钟 + 跑步时长），False 仅等待网络延迟。
         - match_history=True 时先拉最近历史，把时长调整到个人配速分布内（样本不足则自动放弃）。
@@ -114,7 +120,8 @@ class SportClient792:
             realism=realism,
             simulate_physical_time=simulate_physical_time,
             match_history=match_history,
-            risk_check=risk_check
+            risk_check=risk_check,
+            center=center,
         )
 
     # 5. 看广告与激励视频子系统

@@ -1,6 +1,18 @@
 # 运动世界校园 7.3.92 协议套件 - 配置示例
 # 复制此文件为 config.ini 后修改（config.ini 已加入 .gitignore）
 
+[protocol]
+# 结算报文形态：modern = 7.4.x（默认）；legacy = 7.3.92 原样兼容档
+# 也可用环境变量 SPORT_WIRE_PROFILE=modern|legacy 临时覆盖
+wire_profile = modern
+
+[anchor]
+# 可选：校区锚点（GCJ-02）。学校没有下发电子围栏时，计分跑/自由跑靠它确定
+# 校区位置并查询官方打卡点；一般填本人历史轨迹上的一个点即可。
+# 命令行 --center lat,lng 优先于这里。
+lat =
+lng =
+
 [server]
 # 服务端网关主机（支持自建中转代理或第三方镜像）
 host_run = https://run.gxapp.iydsj.com
@@ -50,6 +62,8 @@ node_executable =
 node_path =
 # 装了 playwright 的 node_modules 目录；填了它就不用管上面两项
 playwright_path =
+# 可选：系统已有 Chromium/Edge/Chrome 的 exe 路径，填了就不需要 playwright 自带浏览器
+chromium_path =
 
 [realism]
 # 拟真增强默认开关（True 启用配速波动/生理字段/分桶抖动，False 纯均分）
